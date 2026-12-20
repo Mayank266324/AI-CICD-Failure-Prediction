@@ -10,3 +10,5 @@ fastapi
 uvicorn
 shap
 sqlalchemy
+pytest
+httpx

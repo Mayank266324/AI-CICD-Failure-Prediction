@@ -2,7 +2,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from .models import PipelinePrediction
+from .models import PipelinePrediction, PipelineExecution
 
 
 def create_prediction(
@@ -138,6 +138,133 @@ def get_prediction_by_id(
         db.query(PipelinePrediction)
         .filter(
             PipelinePrediction.id == prediction_id
+        )
+        .first()
+    )
+
+def create_or_update_execution(
+    db: Session,
+    execution_data: dict
+):
+    """
+    Create a GitHub pipeline execution or update an existing one.
+
+    Repository + GitHub run ID uniquely identify an execution.
+    """
+
+    repository = execution_data["repository"]
+    github_run_id = str(execution_data["github_run_id"])
+    if not repository or not github_run_id:
+        raise ValueError("Repository and GitHub run ID are required.")
+
+    if not execution_data.get("status"):
+        raise ValueError("Execution status is required.")
+
+    existing_execution = (
+        db.query(PipelineExecution)
+        .filter(
+            PipelineExecution.repository == repository,
+            PipelineExecution.github_run_id == github_run_id
+        )
+        .first()
+    )
+
+    execution_fields = [
+        "workflow_id",
+        "workflow_name",
+        "run_number",
+        "run_attempt",
+        "branch",
+        "commit_sha",
+        "event",
+        "actor",
+        "html_url",
+        "status",
+        "conclusion",
+        "run_created_at",
+        "run_started_at",
+        "run_updated_at",
+        "run_completed_at",
+        "duration_seconds"
+    ]
+
+    try:
+        if existing_execution:
+
+            for field in execution_fields:
+                if field in execution_data:
+                    setattr(
+                        existing_execution,
+                        field,
+                        execution_data[field]
+                    )
+
+            db_execution = existing_execution
+
+        else:
+            db_execution = PipelineExecution(
+                repository=repository,
+                github_run_id=github_run_id,
+                **{
+                    field: execution_data[field]
+                    for field in execution_fields
+                    if field in execution_data
+                }
+            )
+
+            db.add(db_execution)
+
+        db.commit()
+        db.refresh(db_execution)
+
+        return db_execution
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+def get_executions(
+    db: Session,
+    repository: str = None,
+    limit: int = 50
+):
+    """
+    Retrieve pipeline executions.
+    Optionally filter by repository.
+    """
+
+    query = db.query(PipelineExecution)
+
+    if repository:
+        query = query.filter(
+            PipelineExecution.repository == repository
+        )
+
+    return (
+        query
+        .order_by(
+            PipelineExecution.run_created_at.desc()
+        )
+        .limit(limit)
+        .all()
+    )
+
+
+def get_execution_by_run_id(
+    db: Session,
+    repository: str,
+    github_run_id: str
+):
+    """
+    Retrieve an execution using its GitHub run ID.
+    """
+
+    return (
+        db.query(PipelineExecution)
+        .filter(
+            PipelineExecution.repository == repository,
+            PipelineExecution.github_run_id == str(github_run_id)
         )
         .first()
     )
