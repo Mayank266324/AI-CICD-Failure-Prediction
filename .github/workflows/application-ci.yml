@@ -1,0 +1,99 @@
+name: Application CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: Backend Tests
+    runs-on: self-hosted
+
+    env:
+      PYTHON_EXE: 'D:\Programming\Projects\CI-CD pipeline\AI-CICD-Failure-Prediction\.ci\Scripts\python.exe'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify Python environment
+        shell: powershell
+        run: |
+          & $env:PYTHON_EXE --version
+
+      - name: Install backend dependencies
+        shell: powershell
+        run: |
+          & $env:PYTHON_EXE -m pip install -r requirements.txt
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+      - name: Initialize database
+        shell: powershell
+        run: |
+          & $env:PYTHON_EXE -m database.init_db
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+      - name: Run backend tests
+        shell: powershell
+        run: |
+          & $env:PYTHON_EXE -m pytest tests -v
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+  frontend-checks:
+    name: Frontend Checks
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Node.js environment
+        shell: powershell
+        run: |
+          node --version
+          npm --version
+
+      - name: Install frontend dependencies
+        shell: powershell
+        working-directory: dashboard
+        run: |
+          npm ci
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+      - name: Run ESLint
+        shell: powershell
+        working-directory: dashboard
+        run: |
+          npm run lint
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }
+
+      - name: Build frontend
+        shell: powershell
+        working-directory: dashboard
+        run: |
+          npm run build
+
+          if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+          }

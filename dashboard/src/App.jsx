@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   Activity,
@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock3,
-  Code2,
   Database,
   GitBranch,
   GitCommit,
@@ -15,7 +14,6 @@ import {
   RefreshCw,
   ShieldAlert,
   Sparkles,
-  TestTube2,
   TrendingUp,
   X,
   Zap,
@@ -607,92 +605,84 @@ export default function App() {
      LOAD DASHBOARD
   ========================================================= */
 
-  async function loadDashboard(showRefreshing = false) {
+    const loadDashboard = useCallback(async (showRefreshing = false) => {
 
-    try {
+      try {
 
-      if (showRefreshing) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+        if (showRefreshing) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
 
-      setError("");
+        setError("");
 
-      const [
-        analyticsResponse,
-        pipelinesResponse,
-        shapResponse,
-      ] = await Promise.all([
-        getAnalytics(),
-        getPipelines(),
-        getShapAnalytics(),
-      ]);
+        const [
+          analyticsResponse,
+          pipelinesResponse,
+          shapResponse,
+        ] = await Promise.all([
+          getAnalytics(),
+          getPipelines(),
+          getShapAnalytics(),
+        ]);
 
+        setAnalytics(analyticsResponse);
 
-      setAnalytics(analyticsResponse);
+        if (Array.isArray(pipelinesResponse)) {
 
+          setPipelines(pipelinesResponse);
 
-      if (Array.isArray(pipelinesResponse)) {
+        } else if (
+          Array.isArray(pipelinesResponse?.predictions)
+        ) {
 
-        setPipelines(pipelinesResponse);
+          setPipelines(pipelinesResponse.predictions);
 
-      } else if (
-        Array.isArray(pipelinesResponse?.predictions)
-      ) {
+        } else if (
+          Array.isArray(pipelinesResponse?.records)
+        ) {
 
-        setPipelines(
-          pipelinesResponse.predictions
+          setPipelines(pipelinesResponse.records);
+
+        } else {
+
+          setPipelines([]);
+
+        }
+
+        if (Array.isArray(shapResponse)) {
+
+          setShapData(shapResponse);
+
+        } else if (
+          Array.isArray(shapResponse?.features)
+        ) {
+
+          setShapData(shapResponse.features);
+
+        } else {
+
+          setShapData([]);
+
+        }
+
+      } catch (err) {
+
+        console.error(err);
+
+        setError(
+          "Unable to connect to the backend. Make sure FastAPI is running on port 8001."
         );
 
-      } else if (
-        Array.isArray(pipelinesResponse?.records)
-      ) {
+      } finally {
 
-        setPipelines(
-          pipelinesResponse.records
-        );
-
-      } else {
-
-        setPipelines([]);
+        setLoading(false);
+        setRefreshing(false);
 
       }
 
-
-      if (Array.isArray(shapResponse)) {
-
-        setShapData(shapResponse);
-
-      } else if (
-        Array.isArray(shapResponse?.features)
-      ) {
-
-        setShapData(
-          shapResponse.features
-        );
-
-      } else {
-
-        setShapData([]);
-
-      }
-
-    } catch (err) {
-
-      console.error(err);
-
-      setError(
-        "Unable to connect to the backend. Make sure FastAPI is running on port 8000."
-      );
-
-    } finally {
-
-      setLoading(false);
-      setRefreshing(false);
-
-    }
-  }
+    }, []);
 
 
   /* =========================================================
@@ -701,9 +691,11 @@ export default function App() {
 
   useEffect(() => {
 
-    loadDashboard();
+    queueMicrotask(() => {
+      loadDashboard();
+    });
 
-  }, []);
+  }, [loadDashboard]);
 
 
   /* =========================================================
@@ -720,7 +712,7 @@ export default function App() {
 
     return () => clearInterval(interval);
 
-  }, []);
+  }, [loadDashboard]);
 
 
   /* =========================================================
@@ -785,8 +777,7 @@ export default function App() {
             sum +
             Number(
               p.failure_percentage ??
-                p.failure_probability * 100 ??
-                0
+                (Number(p.failure_probability ?? 0) * 100)
             ),
           0
         ) / pipelines.length
@@ -1450,9 +1441,7 @@ export default function App() {
                             >
                               {Number(
                                 pipeline.failure_percentage ??
-                                  pipeline.failure_probability *
-                                    100 ??
-                                  0
+                                  (Number(pipeline.failure_probability ?? 0) * 100)
                               ).toFixed(1)}
                               %
                             </p>
@@ -1533,7 +1522,7 @@ export default function App() {
                   ) : (
 
                     topShapFactors.map(
-                      (factor, index) => {
+                      (factor) => {
 
                         const impact =
                           Number(
