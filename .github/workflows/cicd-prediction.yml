@@ -69,6 +69,25 @@ jobs:
           Write-Host ""
           Write-Host "All required ML dependencies are available."
 
+      - name: Run automated tests
+        shell: powershell
+        run: |
+            Write-Host ""
+            Write-Host "==================================="
+            Write-Host "Running Automated Test Suite"
+            Write-Host "==================================="
+            Write-Host ""
+
+            & $env:PYTHON_EXE -m pytest tests -v
+
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "Automated tests failed!"
+                exit $LASTEXITCODE
+            }
+
+            Write-Host ""
+            Write-Host "All automated tests passed!"
+
       - name: Collect pipeline features
         shell: powershell
         run: |
