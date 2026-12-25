@@ -66,3 +66,120 @@ button {
   color: #312e81;
 
 }
+
+.theme-light {
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 8% 0%, rgba(224, 231, 255, 0.72), transparent 36%), linear-gradient(145deg, #f8faff 0%, #f4f6fb 54%, #f8fafc 100%);
+  color: #172033;
+}
+
+.theme-light [class~="shadow-sm"] {
+  box-shadow: 0 8px 28px rgba(30, 41, 59, 0.055);
+}
+
+.theme-light .dashboard-header {
+  box-shadow: 0 4px 18px rgba(30, 41, 59, 0.035);
+}
+
+.theme-light .stat-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.theme-light .stat-card::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  content: "";
+  background: linear-gradient(180deg, #818cf8, #c7d2fe);
+  opacity: 0.75;
+}
+
+.theme-light button {
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.theme-light button:active {
+  transform: translateY(1px);
+}
+
+.theme-light button:focus-visible,
+.theme-light input:focus-visible {
+  outline: 3px solid rgba(99, 102, 241, 0.25);
+  outline-offset: 2px;
+}
+
+.theme-dark {
+  min-height: 100vh;
+  background: #0b1120;
+  color: #e5eaf3;
+  color-scheme: dark;
+}
+
+:root[data-theme="dark"],
+:root[data-theme="dark"] body {
+  background: #0b1120;
+  color: #e5eaf3;
+  color-scheme: dark;
+}
+
+.theme-dark [class~="bg-white"] { background-color: #151e2e; }
+.theme-dark [class~="bg-slate-50"] { background-color: #1a2537; }
+.theme-dark [class~="bg-slate-100"] { background-color: #243146; }
+.theme-dark [class~="bg-indigo-50"] { background-color: #252b4d; }
+.theme-dark [class~="bg-indigo-50/70"] { background-color: rgba(49, 46, 129, 0.25); }
+
+.theme-dark [class~="text-slate-900"] { color: #f1f5f9; }
+.theme-dark [class~="text-slate-800"] { color: #e2e8f0; }
+.theme-dark [class~="text-slate-700"] { color: #cbd5e1; }
+.theme-dark [class~="text-slate-600"] { color: #b8c4d6; }
+.theme-dark [class~="text-slate-500"] { color: #a1aec1; }
+.theme-dark [class~="text-slate-400"] { color: #91a0b6; }
+.theme-dark [class~="text-indigo-900"],
+.theme-dark [class~="text-indigo-700"],
+.theme-dark [class~="text-indigo-600"] { color: #c7d2fe; }
+
+.theme-dark [class~="border-slate-100"],
+.theme-dark [class~="border-slate-200"] { border-color: #2a374a; }
+.theme-dark [class~="border-indigo-100"],
+.theme-dark [class~="border-indigo-200"] { border-color: #3b4267; }
+.theme-dark [class~="hover:bg-slate-50"]:hover { background-color: #202c40; }
+.theme-dark [class~="hover:bg-slate-100"]:hover { background-color: #29364c; }
+
+.theme-dark [class~="bg-emerald-50"] { background-color: #12352f; }
+.theme-dark [class~="text-emerald-700"],
+.theme-dark [class~="text-emerald-600"] { color: #6ee7b7; }
+.theme-dark [class~="border-emerald-200"] { border-color: #24604e; }
+.theme-dark [class~="bg-amber-50"] { background-color: #3a2c13; }
+.theme-dark [class~="text-amber-700"],
+.theme-dark [class~="text-amber-600"] { color: #fcd34d; }
+.theme-dark [class~="border-amber-200"] { border-color: #72551f; }
+.theme-dark [class~="bg-orange-50"] { background-color: #3b2517; }
+.theme-dark [class~="text-orange-700"],
+.theme-dark [class~="text-orange-600"] { color: #fdba74; }
+.theme-dark [class~="border-orange-200"] { border-color: #754322; }
+.theme-dark [class~="bg-red-50"] { background-color: #3b1d2a; }
+.theme-dark [class~="text-red-700"],
+.theme-dark [class~="text-red-600"] { color: #fda4af; }
+.theme-dark [class~="border-red-200"] { border-color: #713044; }
+.theme-dark [class~="bg-indigo-600"] { background-color: #4338ca; }
+
+.theme-dark .dashboard-header {
+  background-color: rgba(17, 26, 42, 0.93);
+}
+
+.theme-dark input {
+  background-color: #111a2a;
+  border-color: #354258;
+  color: #f1f5f9;
+}
+
+.theme-dark input::placeholder { color: #8290a5; }
+.theme-dark .recharts-cartesian-grid line { stroke: #334155; }
+.theme-dark .recharts-text { fill: #94a3b8; }
+
+.theme-dark .recharts-tooltip-wrapper [class*="recharts-default-tooltip"] {
+  background-color: #151e2e !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}

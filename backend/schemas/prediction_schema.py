@@ -56,6 +56,14 @@ class PipelineFeatures(BaseModel):
     )
 
 
+class RepositoryPredictionRequest(BaseModel):
+
+    repository_url: str = Field(
+        min_length=1,
+        max_length=500,
+    )
+
+
 # =========================================================
 # SHAP Explanation
 # =========================================================
@@ -84,6 +92,69 @@ class PredictionResponse(BaseModel):
     risk_level: str
 
     explanation: List[FeatureExplanation]
+
+
+class RepositoryPredictionResponse(PredictionResponse):
+
+    prediction_id: int
+
+    repository: str
+
+    branch: str
+
+    commit_sha: str | None = None
+
+
+class ModelMetrics(BaseModel):
+
+    accuracy: float
+
+    precision: float
+
+    recall: float
+
+    f1: float
+
+    roc_auc: float | None = None
+
+
+class RepositorySyncResponse(BaseModel):
+
+    repository: str
+
+    branch: str
+
+    runs_returned_by_github: int
+
+    labeled_runs_found: int
+
+    examples_collected: int
+
+    examples_saved: int
+
+    skipped_missing_commit: int
+
+    skipped_commit_detail_limit: int
+
+    sample_count: int
+
+    success_count: int
+
+    failure_count: int
+
+    test_features_available: bool
+
+    current_model_metrics: ModelMetrics | None = None
+
+    temporal_candidate_metrics: ModelMetrics | None = None
+
+    candidate_training_count: int
+
+    candidate_test_count: int
+
+    candidate_ready: bool
+
+    message: str
 
 
 # =========================================================

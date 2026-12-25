@@ -123,12 +123,14 @@ def convert_prediction(record):
 )
 def list_pipelines(
     limit: int = 50,
+    repository: str | None = None,
     db: Session = Depends(get_db)
 ):
 
     records = get_predictions(
         db=db,
-        limit=limit
+        limit=limit,
+        repository=repository,
     )
 
     return [

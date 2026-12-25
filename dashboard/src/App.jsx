@@ -11,9 +11,11 @@ import {
   GitBranch,
   GitCommit,
   Layers3,
+  Moon,
   RefreshCw,
   ShieldAlert,
   Sparkles,
+  Sun,
   TrendingUp,
   X,
   Zap,
@@ -34,6 +36,8 @@ import {
   getPipelines,
   getShapAnalytics,
   getPipeline,
+  predictRepository,
+  syncRepositoryHistory,
 } from "./services/api";
 
 
@@ -45,6 +49,18 @@ function formatFeatureName(name) {
   return name
     .replaceAll("_", " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+
+function readRecentRepositoryUrls() {
+  try {
+    const recentUrls = JSON.parse(
+      localStorage.getItem("ci-cd-recent-repository-urls") || "[]"
+    );
+    return Array.isArray(recentUrls) ? recentUrls.slice(0, 5) : [];
+  } catch {
+    return [];
+  }
 }
 
 
@@ -128,14 +144,14 @@ function StatCard({
   iconClass = "bg-indigo-50 text-indigo-600",
 }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+    <div className="stat-card bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-sm font-medium text-slate-500">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             {title}
           </p>
 
-          <h3 className="text-2xl font-bold text-slate-900 mt-2">
+          <h3 className="text-3xl font-bold tracking-tight text-slate-900 mt-3">
             {value}
           </h3>
 
@@ -149,6 +165,25 @@ function StatCard({
         <div className={`p-3 rounded-xl ${iconClass}`}>
           <Icon size={20} />
         </div>
+      </div>
+    </div>
+  );
+}
+
+
+function MetricsGrid({ title, metrics }) {
+  return (
+    <div className="mt-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {Object.entries(metrics).map(([metric, value]) => (
+          <div key={metric} className="rounded-xl border border-slate-100 bg-white px-3 py-2.5">
+            <p className="text-[11px] capitalize text-slate-400">{metric.replaceAll("_", " ")}</p>
+            <p className="mt-1 text-sm font-bold text-slate-800">
+              {value == null ? "N/A" : `${(Number(value) * 100).toFixed(1)}%`}
+            </p>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -227,6 +262,90 @@ function RiskBar({ risk, count, total }) {
       </div>
     </div>
   );
+}
+
+
+function getPreventionSteps(pipeline) {
+  if (!pipeline) return [];
+
+  const featureGroups = {
+    history: ["previous_failures", "historical_failure_rate", "previous_runs"],
+    code: ["files_changed", "lines_added", "lines_deleted"],
+    tests: ["test_failures", "test_count"],
+    dependencies: ["dependency_changes"],
+    duration: ["build_duration"],
+    cadence: ["commit_frequency"],
+  };
+  const groupByFeature = Object.fromEntries(
+    Object.entries(featureGroups).flatMap(([group, features]) =>
+      features.map((feature) => [feature, group])
+    )
+  );
+  const drivers = (pipeline.explanation || [])
+    .filter((item) => Number(item.impact) > 0 && groupByFeature[item.feature])
+    .sort((first, second) => Number(second.impact) - Number(first.impact));
+  const selectedGroups = [];
+  const steps = [];
+
+  for (const driver of drivers) {
+    const group = groupByFeature[driver.feature];
+    if (selectedGroups.includes(group)) continue;
+    selectedGroups.push(group);
+
+    if (group === "history") {
+      const failureRate = Number(pipeline.historical_failure_rate || 0) * 100;
+      steps.push({
+        title: "Break the repeat failure cycle",
+        detail: `${pipeline.previous_failures || 0} failures across ${pipeline.previous_runs || 0} recorded runs (${failureRate.toFixed(1)}%). Inspect recent failed job logs, fix the recurring cause, and add a regression test before retrying.`,
+      });
+    } else if (group === "code") {
+      steps.push({
+        title: "Reduce change risk",
+        detail: `The latest commit changes ${pipeline.files_changed || 0} files (+${pipeline.lines_added || 0}/-${pipeline.lines_deleted || 0} lines). Split unrelated work into smaller changes and run focused tests plus the full required CI suite before merging.`,
+      });
+    } else if (group === "tests") {
+      const failures = Number(pipeline.test_failures || 0);
+      steps.push({
+        title: "Stabilize the test suite",
+        detail: failures > 0
+          ? `${failures} test failures appear in the available run data. Fix the failing cases and add regression coverage before making this branch mergeable.`
+          : "Review the tests covering the changed paths, add missing regression cases, and make the relevant test jobs required checks.",
+      });
+    } else if (group === "dependencies") {
+      steps.push({
+        title: "Validate dependency updates",
+        detail: `${pipeline.dependency_changes || 0} dependency file changes were detected. Keep lockfiles in sync, use pinned or bounded versions, and run a clean install plus security and compatibility checks in CI.`,
+      });
+    } else if (group === "duration") {
+      const minutes = Number(pipeline.build_duration || 0) / 60;
+      steps.push({
+        title: "Make slow jobs more reliable",
+        detail: `Recent workflow duration averages about ${minutes.toFixed(1)} minutes. Find the slow or unstable jobs, cache repeatable dependencies, and set timeouts based on measured runtime.`,
+      });
+    } else if (group === "cadence") {
+      steps.push({
+        title: "Validate the final branch state",
+        detail: `This repository averages ${Number(pipeline.commit_frequency || 0).toFixed(2)} commits per day recently. Re-run required checks on the final commit after rebases or late changes, and avoid relying on a green run from an older revision.`,
+      });
+    }
+
+    if (steps.length === 3) break;
+  }
+
+  if (steps.length === 0) {
+    return [
+      {
+        title: "Protect the latest change",
+        detail: "Run the full required workflow on the latest commit and review any failed or flaky jobs before merging.",
+      },
+      {
+        title: "Add regression coverage",
+        detail: "Cover the changed code paths with focused tests and keep those tests as required checks for this repository.",
+      },
+    ];
+  }
+
+  return steps;
 }
 
 
@@ -600,12 +719,49 @@ export default function App() {
   const [detailLoading, setDetailLoading] =
     useState(false);
 
+  const [repositoryUrl, setRepositoryUrl] = useState("");
+  const [repositorySubmitting, setRepositorySubmitting] = useState(false);
+  const [repositorySyncing, setRepositorySyncing] = useState(false);
+  const [repositoryMessage, setRepositoryMessage] = useState("");
+  const [repositoryPrediction, setRepositoryPrediction] = useState(null);
+  const [repositorySyncResult, setRepositorySyncResult] = useState(null);
+  const [activeRepository, setActiveRepository] = useState(
+    () => localStorage.getItem("ci-cd-dashboard-repository") || ""
+  );
+  const [recentRepositoryUrls, setRecentRepositoryUrls] = useState(
+    readRecentRepositoryUrls
+  );
+  const [activeSection, setActiveSection] = useState("dashboard");
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("ci-cd-dashboard-theme") || "light"
+  );
+
+  const sidebarItems = [
+    { id: "dashboard", label: "Dashboard", icon: Activity },
+    { id: "analytics", label: "Data & Analytics", icon: Database },
+    { id: "pipelines", label: "Pipelines", icon: GitBranch },
+    { id: "model-insights", label: "Model Insights", icon: Brain },
+  ];
+
+  function navigateToSection(sectionId) {
+    setActiveSection(sectionId);
+    document.getElementById(sectionId)?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
+
+  useEffect(() => {
+    localStorage.setItem("ci-cd-dashboard-theme", theme);
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
 
   /* =========================================================
      LOAD DASHBOARD
   ========================================================= */
 
-    const loadDashboard = useCallback(async (showRefreshing = false) => {
+    const loadDashboard = useCallback(async (showRefreshing = false, repository = activeRepository) => {
 
       try {
 
@@ -622,9 +778,9 @@ export default function App() {
           pipelinesResponse,
           shapResponse,
         ] = await Promise.all([
-          getAnalytics(),
-          getPipelines(),
-          getShapAnalytics(),
+          getAnalytics(repository),
+          getPipelines(50, repository),
+          getShapAnalytics(repository),
         ]);
 
         setAnalytics(analyticsResponse);
@@ -682,7 +838,7 @@ export default function App() {
 
       }
 
-    }, []);
+    }, [activeRepository]);
 
 
   /* =========================================================
@@ -715,6 +871,29 @@ export default function App() {
   }, [loadDashboard]);
 
 
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleSection = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((first, second) => second.intersectionRatio - first.intersectionRatio)[0];
+
+        if (visibleSection) {
+          setActiveSection(visibleSection.target.id);
+        }
+      },
+      { rootMargin: "-15% 0px -70% 0px", threshold: [0, 0.1, 0.25] }
+    );
+
+    ["analytics", "pipelines", "model-insights"].forEach((sectionId) => {
+      const section = document.getElementById(sectionId);
+      if (section) observer.observe(section);
+    });
+
+    return () => observer.disconnect();
+  }, []);
+
+
   /* =========================================================
      PIPELINE DETAIL
   ========================================================= */
@@ -742,6 +921,86 @@ export default function App() {
       setDetailLoading(false);
 
     }
+  }
+
+
+  async function handleRepositorySubmit(event) {
+    event.preventDefault();
+    const submittedUrl = repositoryUrl.trim();
+    setRepositorySubmitting(true);
+    setRepositoryMessage("");
+    setRepositoryPrediction(null);
+    setRepositorySyncResult(null);
+    setSelectedPipeline(null);
+
+    try {
+      const result = await predictRepository(submittedUrl);
+      setRepositoryPrediction(result);
+      setActiveRepository(result.repository);
+      localStorage.setItem("ci-cd-dashboard-repository", result.repository);
+      const nextRecentUrls = [
+        submittedUrl,
+        ...recentRepositoryUrls.filter(
+          (url) => url.toLowerCase() !== submittedUrl.toLowerCase()
+        ),
+      ].slice(0, 5);
+      setRecentRepositoryUrls(nextRecentUrls);
+      localStorage.setItem(
+        "ci-cd-recent-repository-urls",
+        JSON.stringify(nextRecentUrls)
+      );
+      setRepositoryMessage(
+        `Prediction loaded for ${result.repository} (${result.branch}).`
+      );
+      await loadDashboard(true, result.repository);
+    } catch (err) {
+      setRepositoryMessage(err.message || "Unable to predict this repository.");
+    } finally {
+      setRepositorySubmitting(false);
+    }
+  }
+
+
+  async function handleRepositorySync() {
+    const submittedUrl = repositoryUrl.trim();
+    if (!submittedUrl) return;
+
+    setRepositorySyncing(true);
+    setRepositoryMessage("");
+    setRepositorySyncResult(null);
+    try {
+      const result = await syncRepositoryHistory(submittedUrl);
+      setRepositorySyncResult(result);
+      setActiveRepository(result.repository);
+      localStorage.setItem("ci-cd-dashboard-repository", result.repository);
+      const nextRecentUrls = [
+        submittedUrl,
+        ...recentRepositoryUrls.filter(
+          (url) => url.toLowerCase() !== submittedUrl.toLowerCase()
+        ),
+      ].slice(0, 5);
+      setRecentRepositoryUrls(nextRecentUrls);
+      localStorage.setItem(
+        "ci-cd-recent-repository-urls",
+        JSON.stringify(nextRecentUrls)
+      );
+      setRepositoryMessage(
+        `Synced ${result.examples_saved} real workflow examples from ${result.repository}.`
+      );
+      await loadDashboard(true, result.repository);
+    } catch (err) {
+      setRepositoryMessage(err.message || "Unable to sync repository workflow history.");
+    } finally {
+      setRepositorySyncing(false);
+    }
+  }
+
+
+  function clearRepositoryFilter() {
+    setActiveRepository("");
+    localStorage.removeItem("ci-cd-dashboard-repository");
+    setRepositoryPrediction(null);
+    setRepositoryMessage("");
   }
 
 
@@ -835,6 +1094,13 @@ export default function App() {
   }, [pipelines]);
 
 
+  const latestRepositoryPipeline = recentPipelines[0] || null;
+  const preventionSteps = useMemo(
+    () => getPreventionSteps(latestRepositoryPipeline),
+    [latestRepositoryPipeline]
+  );
+
+
   /* =========================================================
      TOP SHAP FACTORS
   ========================================================= */
@@ -859,7 +1125,7 @@ export default function App() {
   if (loading) {
 
     return (
-      <div className="min-h-screen bg-[#f5f7fb] flex items-center justify-center">
+      <div className={`min-h-screen bg-[#f5f7fb] flex items-center justify-center theme-${theme}`}>
 
         <div className="text-center">
 
@@ -889,7 +1155,7 @@ export default function App() {
   if (error) {
 
     return (
-      <div className="min-h-screen bg-[#f5f7fb] flex items-center justify-center p-6">
+      <div className={`min-h-screen bg-[#f5f7fb] flex items-center justify-center p-6 theme-${theme}`}>
 
         <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md text-center shadow-sm">
 
@@ -925,7 +1191,7 @@ export default function App() {
   ========================================================= */
 
   return (
-    <div className="min-h-screen bg-[#f5f7fb] text-slate-900">
+    <div className={`dashboard-shell min-h-screen bg-[#f5f7fb] text-slate-900 theme-${theme}`}>
 
       <div className="flex min-h-screen">
 
@@ -933,7 +1199,7 @@ export default function App() {
             SIDEBAR
         ================================================= */}
 
-        <aside className="hidden lg:flex w-64 bg-white border-r border-slate-200 flex-col">
+        <aside className="hidden lg:flex sticky top-0 h-screen w-64 shrink-0 bg-white border-r border-slate-200 flex-col">
 
           <div className="p-6 border-b border-slate-100">
 
@@ -958,28 +1224,23 @@ export default function App() {
           </div>
 
 
-          <nav className="p-4 space-y-1 flex-1">
-
-            <div className="px-3 py-2.5 rounded-xl bg-indigo-50 text-indigo-700 flex items-center gap-3 text-sm font-semibold">
-              <Activity size={18} />
-              Dashboard
-            </div>
-
-            <div className="px-3 py-2.5 rounded-xl text-slate-500 flex items-center gap-3 text-sm">
-              <GitBranch size={18} />
-              Pipelines
-            </div>
-
-            <div className="px-3 py-2.5 rounded-xl text-slate-500 flex items-center gap-3 text-sm">
-              <Brain size={18} />
-              Model Insights
-            </div>
-
-            <div className="px-3 py-2.5 rounded-xl text-slate-500 flex items-center gap-3 text-sm">
-              <Database size={18} />
-              Data & Analytics
-            </div>
-
+          <nav aria-label="Dashboard sections" className="p-4 space-y-1 flex-1">
+            {sidebarItems.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => navigateToSection(id)}
+                aria-current={activeSection === id ? "location" : undefined}
+                className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-sm font-semibold text-left transition ${
+                  activeSection === id
+                    ? "bg-indigo-50 text-indigo-700"
+                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                }`}
+              >
+                <Icon size={18} />
+                {label}
+              </button>
+            ))}
           </nav>
 
 
@@ -1013,15 +1274,15 @@ export default function App() {
             MAIN CONTENT
         ================================================= */}
 
-        <main className="flex-1 min-w-0">
+        <main id="dashboard" className="flex-1 min-w-0 scroll-mt-4">
 
           {/* HEADER */}
 
-          <header className="bg-white border-b border-slate-200 px-5 sm:px-8 py-4">
+          <header className="dashboard-header sticky top-0 z-20 bg-white/95 border-b border-slate-200 px-5 sm:px-8 py-4 backdrop-blur">
 
             <div className="flex items-center justify-between">
 
-              <div>
+              <div className="min-w-0">
 
                 <p className="text-xs text-slate-400 font-medium">
                   AI / CI-CD MONITORING
@@ -1030,39 +1291,213 @@ export default function App() {
                 <h2 className="text-xl font-bold text-slate-900 mt-1">
                   Pipeline Intelligence
                 </h2>
+                {activeRepository && (
+                  <p className="mt-1 max-w-[55vw] truncate text-xs text-slate-500">
+                    Viewing {activeRepository}
+                  </p>
+                )}
 
               </div>
 
 
-              <button
-                onClick={() =>
-                  loadDashboard(true)
-                }
-                disabled={refreshing}
-                className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-slate-200 bg-white hover:bg-slate-50 rounded-xl text-sm font-semibold text-slate-700 transition disabled:opacity-60"
-              >
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+                  aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+                  title={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-100"
+                >
+                  {theme === "light" ? <Moon size={16} /> : <Sun size={16} />}
+                  <span className="hidden sm:inline">{theme === "light" ? "Dark mode" : "Light mode"}</span>
+                </button>
 
-                <RefreshCw
-                  size={16}
-                  className={
-                    refreshing
-                      ? "animate-spin"
-                      : ""
-                  }
-                />
-
-                <span className="hidden sm:inline">
-                  Refresh
-                </span>
-
-              </button>
+                <button
+                  type="button"
+                  onClick={() => loadDashboard(true)}
+                  disabled={refreshing}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                >
+                  <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
+                  <span className="hidden sm:inline">Refresh</span>
+                </button>
+              </div>
 
             </div>
 
           </header>
 
 
-          <div className="p-5 sm:p-8 space-y-7">
+          <div className="dashboard-page-content mx-auto w-full max-w-[1600px] space-y-6 p-4 sm:p-6 xl:p-8">
+
+            <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm">
+              {activeRepository && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-indigo-50 px-4 py-3">
+                  <p className="text-sm text-indigo-900">
+                    Dashboard showing <span className="font-bold">{activeRepository}</span> only
+                  </p>
+                  <button
+                    type="button"
+                    onClick={clearRepositoryFilter}
+                    className="text-xs font-semibold text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900"
+                  >
+                    Show all repositories
+                  </button>
+                </div>
+              )}
+              <div className="flex items-start gap-3 mb-4">
+                <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+                  <GitBranch size={19} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900">Analyze a GitHub repository</h3>
+                  <p className="text-sm text-slate-500 mt-1">
+                    Get a fresh risk prediction or sync real workflow history for evaluation.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleRepositorySubmit} className="flex flex-col sm:flex-row gap-3">
+                <label className="sr-only" htmlFor="repository-url">GitHub repository URL</label>
+                <input
+                  id="repository-url"
+                  type="url"
+                  required
+                  list="recent-repository-urls"
+                  disabled={repositorySubmitting || repositorySyncing}
+                  value={repositoryUrl}
+                  onChange={(event) => {
+                    setRepositoryUrl(event.target.value);
+                    setRepositorySyncResult(null);
+                    setRepositoryMessage("");
+                  }}
+                  placeholder="https://github.com/owner/repository"
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-4 focus:ring-indigo-50"
+                />
+                <datalist id="recent-repository-urls">
+                  {recentRepositoryUrls.map((url) => (
+                    <option key={url} value={url} />
+                  ))}
+                </datalist>
+                <button
+                  type="submit"
+                  disabled={repositorySubmitting || repositorySyncing || !repositoryUrl.trim()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Zap size={16} className={repositorySubmitting ? "animate-pulse" : ""} />
+                  {repositorySubmitting ? "Analyzing…" : "Load prediction"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRepositorySync}
+                  disabled={repositorySubmitting || repositorySyncing || !repositoryUrl.trim()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <RefreshCw size={16} className={repositorySyncing ? "animate-spin" : ""} />
+                  {repositorySyncing ? "Syncing runs…" : "Sync & evaluate"}
+                </button>
+              </form>
+
+              {recentRepositoryUrls.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
+                    <Clock3 size={13} /> Recent:
+                  </span>
+                  {recentRepositoryUrls.map((url) => (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => {
+                        setRepositoryUrl(url);
+                        setRepositorySyncResult(null);
+                        setRepositoryMessage("");
+                      }}
+                      className="max-w-full truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+                      title={`Use ${url}`}
+                    >
+                      {url.replace(/^https:\/\/github\.com\//i, "")}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <p className="mt-3 text-xs text-slate-500">
+                Recent workflow history and commit changes are used when GitHub exposes them. Test counts are unavailable from repository metadata alone.
+              </p>
+              {repositoryMessage && (
+                <p role="status" className={`mt-3 text-sm ${repositoryMessage.startsWith("Prediction loaded") ? "text-emerald-700" : "text-red-600"}`}>
+                  {repositoryMessage}
+                </p>
+              )}
+              {repositoryPrediction && (
+                <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-indigo-100 bg-indigo-50/70 px-4 py-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Latest repository prediction</p>
+                    <p className="mt-1 font-bold capitalize text-slate-900">{repositoryPrediction.prediction}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Failure probability</p>
+                    <p className="mt-1 font-bold text-slate-900">{Number(repositoryPrediction.failure_percentage).toFixed(1)}%</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-slate-500">Risk level</p>
+                    <div className="mt-1"><RiskBadge risk={repositoryPrediction.risk_level} /></div>
+                  </div>
+                  <div className="min-w-0 flex-1 text-xs text-slate-500">
+                    {repositoryPrediction.repository} · {repositoryPrediction.branch}
+                    {repositoryPrediction.commit_sha && ` · ${repositoryPrediction.commit_sha.slice(0, 7)}`}
+                  </div>
+                </div>
+              )}
+              {repositorySyncResult && repositorySyncResult.repository === activeRepository && (
+                <div className="evaluation-panel mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-xl bg-emerald-50 p-2.5 text-emerald-600">
+                        <CheckCircle2 size={18} />
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-800">Real workflow history synced</p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {repositorySyncResult.sample_count} runs · {repositorySyncResult.success_count} passed · {repositorySyncResult.failure_count} failed
+                        </p>
+                      </div>
+                    </div>
+                    <span className="max-w-full truncate rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600">
+                      {repositorySyncResult.repository}
+                    </span>
+                  </div>
+
+                  <details className="mt-4 border-t border-slate-200 pt-3">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-indigo-700">
+                      <span>View model evaluation</span>
+                      <ChevronRight size={16} className="transition-transform open:rotate-90" />
+                    </summary>
+
+                    {repositorySyncResult.current_model_metrics && (
+                      <MetricsGrid
+                        title="Current model on collected runs"
+                        metrics={repositorySyncResult.current_model_metrics}
+                      />
+                    )}
+
+                    {repositorySyncResult.temporal_candidate_metrics && (
+                      <MetricsGrid
+                        title={`Candidate · trained on ${repositorySyncResult.candidate_training_count}, tested on latest ${repositorySyncResult.candidate_test_count}`}
+                        metrics={repositorySyncResult.temporal_candidate_metrics}
+                      />
+                    )}
+
+                    <p className="mt-3 text-xs leading-relaxed text-slate-500">{repositorySyncResult.message}</p>
+                    {!repositorySyncResult.test_features_available && (
+                      <p className="mt-2 text-xs text-amber-700">
+                        Test counts aren’t available from GitHub run metadata, so those model inputs are zero.
+                      </p>
+                    )}
+                  </details>
+                </div>
+              )}
+            </section>
 
 
             {/* =================================================
@@ -1074,7 +1509,7 @@ export default function App() {
               <StatCard
                 title="Total Pipelines"
                 value={totalPipelines}
-                subtitle="Analyzed by AI"
+                subtitle="Unique GitHub runs or commits"
                 icon={Layers3}
               />
 
@@ -1113,7 +1548,7 @@ export default function App() {
                 CHART + RISK
             ================================================= */}
 
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            <div id="analytics" className="grid grid-cols-1 xl:grid-cols-3 gap-6 scroll-mt-6">
 
               {/* Probability chart */}
 
@@ -1322,7 +1757,7 @@ export default function App() {
                 RECENT PIPELINES
             ================================================= */}
 
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div id="pipelines" className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden scroll-mt-6">
 
               <div className="px-5 py-5 border-b border-slate-100">
 
@@ -1473,7 +1908,7 @@ export default function App() {
                 MODEL INSIGHTS
             ================================================= */}
 
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <div id="model-insights" className="grid grid-cols-1 xl:grid-cols-2 gap-6 scroll-mt-6">
 
 
               {/* SHAP factors */}
@@ -1595,37 +2030,40 @@ export default function App() {
                       <Sparkles size={18} />
                     </div>
 
-                    <span className="font-bold">
-                      AI Insight
-                    </span>
+                  <span className="font-bold">
+                    AI Insight · Prevention plan
+                  </span>
 
                   </div>
 
 
                   <h3 className="text-xl font-bold leading-snug">
-                    {highCriticalCount > 0
-                      ? `${highCriticalCount} pipeline${
-                          highCriticalCount > 1
-                            ? "s"
-                            : ""
-                        } currently require${
-                          highCriticalCount === 1
-                            ? "s"
-                            : ""
-                        } attention.`
-                      : "Pipeline health is currently stable."}
+                    {latestRepositoryPipeline
+                      ? `Actions for ${activeRepository || latestRepositoryPipeline.repository || "the latest repository"}`
+                      : "Analyze a repository to get prevention steps."}
                   </h3>
 
-
-                  <p className="text-indigo-100 text-sm mt-4 leading-relaxed">
-
-                    The prediction engine evaluates historical
-                    failure behavior, code changes, testing
-                    information, build characteristics and
-                    dependency changes to estimate pipeline
-                    failure risk.
-
+                  <p className="text-indigo-100 text-sm mt-3 leading-relaxed">
+                    {latestRepositoryPipeline
+                      ? `Based on the latest ${latestRepositoryPipeline.risk_level || ""} risk prediction (${Number(latestRepositoryPipeline.failure_percentage ?? Number(latestRepositoryPipeline.failure_probability || 0) * 100).toFixed(1)}% failure probability) and the features that raised its risk.`
+                      : "Enter a GitHub URL above. The prevention plan will use that repository’s latest prediction and analysis."}
                   </p>
+
+                  {latestRepositoryPipeline && (
+                    <ol className="mt-5 space-y-3">
+                      {preventionSteps.map((step, index) => (
+                        <li key={step.title} className="flex items-start gap-3 rounded-xl bg-white/10 p-3">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-bold">
+                            {index + 1}
+                          </span>
+                          <div>
+                            <p className="text-sm font-semibold">{step.title}</p>
+                            <p className="mt-1 text-xs leading-relaxed text-indigo-100">{step.detail}</p>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
 
 
                   <div className="mt-6 flex flex-wrap gap-2">

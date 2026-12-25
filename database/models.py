@@ -106,3 +106,46 @@ class PipelineExecution(Base):
         default=datetime.utcnow,
         nullable=False
     )
+
+
+class PipelineTrainingExample(Base):
+    """Observed GitHub Actions runs with point-in-time input features."""
+
+    __tablename__ = "pipeline_training_examples"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "repository",
+            "github_run_id",
+            name="uq_training_example_repository_run",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    repository = Column(String(255), nullable=False, index=True)
+    github_run_id = Column(String(255), nullable=False)
+    branch = Column(String(255), nullable=True)
+    commit_sha = Column(String(255), nullable=True)
+    workflow_name = Column(String(255), nullable=True)
+    run_created_at = Column(DateTime, nullable=False, index=True)
+    run_completed_at = Column(DateTime, nullable=True)
+    conclusion = Column(String(50), nullable=False)
+    html_url = Column(Text, nullable=True)
+
+    files_changed = Column(Integer, nullable=False)
+    lines_added = Column(Integer, nullable=False)
+    lines_deleted = Column(Integer, nullable=False)
+    previous_failures = Column(Integer, nullable=False)
+    previous_runs = Column(Integer, nullable=False)
+    historical_failure_rate = Column(Float, nullable=False)
+    test_count = Column(Integer, nullable=False)
+    test_failures = Column(Integer, nullable=False)
+    build_duration = Column(Float, nullable=False)
+    dependency_changes = Column(Integer, nullable=False)
+    commit_frequency = Column(Float, nullable=False)
+
+    collected_at = Column(
+        DateTime,
+        default=datetime.utcnow,
+        nullable=False,
+    )

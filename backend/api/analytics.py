@@ -25,10 +25,11 @@ router = APIRouter(
     response_model=AnalyticsResponse
 )
 def pipeline_analytics(
+    repository: str | None = None,
     db: Session = Depends(get_db)
 ):
 
-    return get_pipeline_analytics(db)
+    return get_pipeline_analytics(db, repository=repository)
 
 
 @router.get(
@@ -36,10 +37,11 @@ def pipeline_analytics(
     response_model=SHAPAnalyticsResponse
 )
 def shap_analytics(
+    repository: str | None = None,
     db: Session = Depends(get_db)
 ):
 
-    results = get_shap_analytics(db)
+    results = get_shap_analytics(db, repository=repository)
 
     return {
         "total_features": len(results),

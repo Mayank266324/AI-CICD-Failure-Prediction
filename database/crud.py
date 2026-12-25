@@ -2,7 +2,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from .models import PipelinePrediction, PipelineExecution
+from .models import PipelinePrediction, PipelineExecution, PipelineTrainingExample
 
 
 def create_prediction(
@@ -102,11 +102,16 @@ def create_prediction(
 
 def get_predictions(
     db: Session,
-    limit: int = 50
+    limit: int = 50,
+    repository: str = None,
 ):
 
+    query = db.query(PipelinePrediction)
+    if repository:
+        query = query.filter(PipelinePrediction.repository == repository)
+
     return (
-        db.query(PipelinePrediction)
+        query
         .order_by(
             PipelinePrediction.created_at.desc()
         )
@@ -267,4 +272,73 @@ def get_execution_by_run_id(
             PipelineExecution.github_run_id == str(github_run_id)
         )
         .first()
+    )
+
+
+def save_training_examples(db: Session, examples: list[dict]) -> int:
+    """Upsert observed workflow examples using repository and run ID."""
+    if not examples:
+        return 0
+
+    columns = [
+        "branch",
+        "commit_sha",
+        "workflow_name",
+        "run_created_at",
+        "run_completed_at",
+        "conclusion",
+        "html_url",
+        "files_changed",
+        "lines_added",
+        "lines_deleted",
+        "previous_failures",
+        "previous_runs",
+        "historical_failure_rate",
+        "test_count",
+        "test_failures",
+        "build_duration",
+        "dependency_changes",
+        "commit_frequency",
+    ]
+
+    try:
+        for example in examples:
+            repository = example["repository"]
+            github_run_id = str(example["github_run_id"])
+            record = (
+                db.query(PipelineTrainingExample)
+                .filter(
+                    PipelineTrainingExample.repository == repository,
+                    PipelineTrainingExample.github_run_id == github_run_id,
+                )
+                .first()
+            )
+            if record is None:
+                record = PipelineTrainingExample(
+                    repository=repository,
+                    github_run_id=github_run_id,
+                )
+                db.add(record)
+
+            for column in columns:
+                setattr(record, column, example[column])
+
+        db.commit()
+        return len(examples)
+    except Exception:
+        db.rollback()
+        raise
+
+
+def get_training_examples(
+    db: Session,
+    repository: str,
+    limit: int = 500,
+):
+    return (
+        db.query(PipelineTrainingExample)
+        .filter(PipelineTrainingExample.repository == repository)
+        .order_by(PipelineTrainingExample.run_created_at.asc())
+        .limit(limit)
+        .all()
     )

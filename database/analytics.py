@@ -8,10 +8,14 @@ from sqlalchemy.orm import Session
 from .models import PipelinePrediction
 
 
-def get_pipeline_analytics(db: Session):
+def get_pipeline_analytics(db: Session, repository: str = None):
+
+    query = db.query(PipelinePrediction)
+    if repository:
+        query = query.filter(PipelinePrediction.repository == repository)
 
     records = (
-        db.query(PipelinePrediction)
+        query
         .order_by(PipelinePrediction.created_at.asc())
         .all()
     )
@@ -73,10 +77,14 @@ def get_pipeline_analytics(db: Session):
         "risk_distribution": risk_distribution
     }
 
-def get_shap_analytics(db: Session):
+def get_shap_analytics(db: Session, repository: str = None):
+
+    query = db.query(PipelinePrediction)
+    if repository:
+        query = query.filter(PipelinePrediction.repository == repository)
 
     records = (
-        db.query(PipelinePrediction)
+        query
         .order_by(PipelinePrediction.created_at.asc())
         .all()
     )
